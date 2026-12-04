@@ -5,7 +5,7 @@ const DEMO_ACTIVE_KEY = 'compasso-demo-active';
 const DAMAGED_LOCAL_KEY = 'compasso-damaged-local-recovery-v1';
 const ONBOARDING_KEY = 'compasso-onboarding-complete-v1';
 const ONBOARDING_AUTH_KEY = 'compasso-onboarding-google-pending';
-const APP_VERSION = '1.1.36';
+const APP_VERSION = '1.1.37';
 const COLORS = ['#668981','#d47c63','#7973a5','#c0924e','#b36d83','#5683a0','#648c88'];
 const DAYS = ['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
 const STAGES = ['Em espera','Aprendendo','Executando'];
@@ -740,41 +740,156 @@ function billingReadOnly(){const access=window.CompassoCloud?.state;return !demo
 function canActivateStudent(){return demoMode||!billingReadOnly()&&(activeStudentCount()<FREE_STUDENT_LIMIT||window.CompassoCloud?.state?.proAccess===true)}
 function showStudentLimit(){
   const access=window.CompassoCloud?.state;
-  const message=access?.accessState==='checking'?'Aguarde a verificação do seu acesso Pro e tente novamente. Seus alunos existentes continuam disponíveis.':access?.accessState==='error'?'Não foi possível verificar o acesso Pro. Confira a conexão e use “Verificar acesso” em Dados do professor. Seus alunos existentes continuam disponíveis.':'O plano gratuito permite até 5 alunos ativos. Seus alunos e históricos continuam disponíveis; para cadastrar ou reativar mais alunos, será necessário o Pro.';
+  const message=access?.accessState==='checking'?'Aguarde a verificação do seu acesso Pro e tente novamente. Seus alunos existentes continuam disponíveis.':access?.accessState==='error'?'Não foi possível verificar o acesso Pro. Confira a conexão e toque em “Tentar novamente” no cartão do plano em Dados do professor. Seus alunos existentes continuam disponíveis.':'O plano gratuito permite até 5 alunos ativos. Seus alunos e históricos continuam disponíveis; para cadastrar ou reativar mais alunos, será necessário o Pro.';
   showActionDialog({title:'Limite de alunos ativos',message,actions:[{label:'Ver opções Pro',run:openProPlans},{label:'Agora não',tone:'neutral'}]});
 }
-function openProPlans(){
-  if($('.modal-back')){if(closeModal(false,openProPlans))openProPlans();return}
-  modalShell('Compasso Pro',`<p class="pro-intro">Todos os recursos, sem limite de alunos. A assinatura fica vinculada à sua conta do Compasso.</p><div class="pro-options" data-play-plans><p>Carregando planos da Play…</p></div><p role="status" aria-live="polite" data-play-status></p><button type="button" class="cloud-link" data-restore-purchases>Restaurar compras</button><a class="cloud-link" href="https://play.google.com/store/account/subscriptions" target="_blank" rel="noopener">Gerenciar assinatura na Play</a>`);
-  $('.modal').dataset.proPlans='true';
-  $('.modal .save').textContent='Voltar';
-  $('.modal').onsubmit=event=>{event.preventDefault();closeModal(true)};
-  const modal=$('.modal'),plans=$('[data-play-plans]',modal),status=$('[data-play-status]',modal);
+const PLAY_SUBSCRIPTIONS_URL='https://play.google.com/store/account/subscriptions';
+const PLAY_PLAN_PERIODS={
+  compasso_pro_mensal:'P1M',
+  compasso_pro_semestral:'P6M',
+  compasso_pro_anual:'P1Y'
+};
+const PLAY_PLAN_NAMES={P1M:'Mensal',P6M:'Semestral',P1Y:'Anual'};
+
+function playPlanPeriodLabel(period){
+  const match=/^P(\d+)([DWMY])$/.exec(period);
+  if(!match)return '';
+  const count=Number(match[1]);
+  const units={D:['dia','dias'],W:['semana','semanas'],M:['mês','meses'],Y:['ano','anos']};
+  const [singular,plural]=units[match[2]];
+  return count===1?singular:`${count} ${plural}`;
+}
+
+function playPlanMarkup(item,index){
+  const period=item.subscriptionPeriod||PLAY_PLAN_PERIODS[item.itemId];
+  const name=PLAY_PLAN_NAMES[period]||'Assinatura Pro';
+  const interval=playPlanPeriodLabel(period);
+  const price=new Intl.NumberFormat('pt-BR',{style:'currency',currency:item.price.currency}).format(item.price.value);
+  return `<article class="pro-offer">
+    <h3>${name}</h3>
+    <div class="pro-price"><strong>${esc(price)}</strong>${interval?`<span> / ${esc(interval)}</span>`:''}</div>
+    ${item.itemId==='compasso_pro_mensal'?'<p class="pro-renewal">Renovação automática</p>':''}
+    <button type="button" class="pro-subscribe" data-play-buy="${index}" aria-label="Assinar ${name} pela Google Play">Assinar pela Google Play</button>
+  </article>`;
+}
+
+function openProPlans(fromProfile=false){
+  const returnToProfile=fromProfile===true;
+  if($('.modal-back')){
+    const showPlans=()=>openProPlans(returnToProfile);
+    if(closeModal(false,showPlans))showPlans();
+    return;
+  }
+  modalShell('Compasso Pro',`
+    <header class="pro-hero"><p>Gerencie seu estúdio com alunos ilimitados.</p></header>
+    <div class="pro-body">
+      <div class="pro-options" data-play-plans aria-busy="true"><p class="pro-catalog-message">Carregando planos da Google Play…</p></div>
+      <p class="pro-feedback" role="status" data-play-status></p>
+      <p class="pro-account-note">A assinatura fica vinculada à sua conta do Compasso.</p>
+      <div class="pro-support">
+        <button type="button" data-restore-purchases>Restaurar compras</button>
+        <a href="${PLAY_SUBSCRIPTIONS_URL}" target="_blank" rel="noopener">Gerenciar ou cancelar</a>
+      </div>
+      ${returnToProfile||!window.CompassoCloud?.state.user?'<button type="button" class="pro-back" data-pro-back>Voltar ao perfil</button>':''}
+    </div>`);
+  const modal=$('.modal');
+  const hero=$('.pro-hero',modal);
+  const title=$(':scope > h2',modal);
+  const close=$('.modal-close',modal);
+  title.id='compasso-pro-title';
+  modal.dataset.proPlans='true';
+  modal.setAttribute('role','dialog');
+  modal.setAttribute('aria-modal','true');
+  modal.setAttribute('aria-labelledby',title.id);
+  hero.prepend(title,close);
+  $(':scope > small',modal).remove();
+  $(':scope > .save',modal).remove();
+  close.focus({preventScroll:true});
+  modal.addEventListener('keydown',event=>{if(event.key==='Escape')closeModal()});
+  $('[data-pro-back]',modal)?.addEventListener('click',()=>{closeModal(true);openProfileSettings()});
+
+  const plans=$('[data-play-plans]',modal);
+  const status=$('[data-play-status]',modal);
   const restore=$('[data-restore-purchases]',modal);
-  restore.onclick=async()=>{restore.disabled=true;status.textContent='Conferindo compras…';try{const active=await window.CompassoBilling.restore();status.textContent=active?'Compasso Pro ativo. Seu acesso já está liberado.':'Nenhuma assinatura ativa encontrada. Pagamentos pendentes serão liberados após a confirmação da Play.'}catch(error){status.textContent=error.message}finally{restore.disabled=false;if(window.CompassoCloud?.state.proAccess)plans.querySelectorAll('button').forEach(b=>b.disabled=true)}};
+  let busy=false;
+  function updateButtons(){
+    restore.disabled=busy;
+    $$('[data-play-buy]',plans).forEach(button=>{
+      button.disabled=busy||window.CompassoCloud?.state.proAccess===true;
+    });
+  }
+  function showStatus(message,tone='neutral'){
+    status.dataset.tone=tone;
+    status.textContent=message;
+  }
+  async function runBilling(action,progress,inactiveMessage){
+    if(busy)return;
+    busy=true;
+    updateButtons();
+    showStatus(progress);
+    try{
+      const active=await action();
+      showStatus(active?'Compasso Pro ativo. Seu acesso já está liberado.':inactiveMessage,active?'success':'neutral');
+    }catch(error){
+      showStatus(error.name==='AbortError'?'Compra cancelada.':error.message,error.name==='AbortError'?'neutral':'error');
+    }finally{
+      busy=false;
+      updateButtons();
+    }
+  }
+  restore.onclick=()=>runBilling(
+    ()=>window.CompassoBilling.restore(),
+    'Conferindo compras…',
+    'Nenhuma assinatura ativa encontrada para esta conta.'
+  );
   window.CompassoBilling.prepare().then(items=>{
     if(!modal.isConnected)return;
-    plans.innerHTML=items.length?'':'Nenhum plano disponível nesta conta da Play.';
-    for(const item of items){const button=document.createElement('button');button.type='button';button.className='cloud-action';button.textContent=`${item.title} · ${new Intl.NumberFormat('pt-BR',{style:'currency',currency:item.price.currency}).format(item.price.value)}${item.subscriptionPeriod?' / '+({P1M:'mês',P6M:'6 meses',P1Y:'ano'}[item.subscriptionPeriod]||item.subscriptionPeriod):''}`;plans.append(button);button.onclick=async()=>{
-      plans.querySelectorAll('button').forEach(b=>b.disabled=true);status.textContent='Abrindo pagamento seguro da Play…';
-      try{const active=await window.CompassoBilling.buy(item);status.textContent=active?'Compasso Pro ativo. Seu acesso já está liberado.':'Pagamento aguardando confirmação da Play. O acesso será liberado automaticamente.'}
-      catch(error){status.textContent=error.name==='AbortError'?'Compra cancelada.':error.message}
-      finally{plans.querySelectorAll('button').forEach(b=>b.disabled=window.CompassoCloud?.state.proAccess===true)}
-    };
-    if(window.CompassoCloud?.state.proAccess)plans.querySelectorAll('button').forEach(b=>b.disabled=true);
-    }
-  }).catch(error=>{if(modal.isConnected)plans.textContent=error.message});
+    plans.innerHTML=items.length?items.map(playPlanMarkup).join(''):'<p class="pro-catalog-message">Nenhum plano disponível nesta conta da Google Play.</p>';
+    $$('[data-play-buy]',plans).forEach((button,index)=>{
+      button.onclick=()=>runBilling(
+        ()=>window.CompassoBilling.buy(items[index]),
+        'Abrindo o pagamento na Google Play…',
+        'Aguardando confirmação do pagamento. O acesso será liberado automaticamente.'
+      );
+    });
+    updateButtons();
+  }).catch(error=>{
+    if(!modal.isConnected)return;
+    plans.innerHTML='<p class="pro-catalog-message"></p>';
+    $('.pro-catalog-message',plans).textContent=error.message;
+  }).finally(()=>plans.setAttribute('aria-busy','false'));
 }
+
 function planPanelMarkup(){
-  const count=activeStudentCount(),access=window.CompassoCloud?.state,pro=access?.proAccess===true,locked=billingReadOnly();
-  const title=access?.complimentaryPro?'Compasso Pro ativo · cortesia':pro?'Compasso Pro ativo':locked?'Plano Pro encerrado':'Plano gratuito';
-  const detail=pro?`${count} ${count===1?'aluno ativo':'alunos ativos'} · sem limite de alunos`:locked?`${count} alunos ativos · arquive até ficar com 5 ou renove`:access?.accessState==='checking'?`Verificando acesso Pro · ${count} alunos ativos`:access?.accessState==='error'?`Não foi possível verificar o acesso Pro · ${count} alunos ativos`:`${count} de ${FREE_STUDENT_LIMIT} alunos ativos${count>FREE_STUDENT_LIMIT?' · cadastros existentes preservados':''}`;
-  const validity=pro&&access?.paidPlanExpiresAt?` · válido até ${formatDateBR(access.paidPlanExpiresAt.slice(0,10))}`:'';
-  return `<section class="plan-zone" data-plan-zone><div class="plan-heading"><i>♫</i><span><b>${title}</b><small>${detail}${validity}</small></span></div><div class="plan-actions">${!pro?'<button type="button" data-pro-options>Ver Pro</button>':''}${access?.user?'<button type="button" data-refresh-access>Verificar acesso</button>':''}${access?.proSource==='google_play'?'<a href="https://play.google.com/store/account/subscriptions" target="_blank" rel="noopener">Gerenciar assinatura</a>':''}</div></section>`;
+  const count=activeStudentCount();
+  const access=window.CompassoCloud?.state;
+  const pro=access?.proAccess===true;
+  const locked=billingReadOnly();
+  const title=pro?'Compasso Pro':locked?'Plano Pro encerrado':'Plano gratuito';
+  const studentCount=`${count} ${count===1?'aluno ativo':'alunos ativos'}`;
+  const detail=pro?`${studentCount} · sem limite de alunos`:
+    count>FREE_STUDENT_LIMIT?`${studentCount} · limite do plano gratuito: ${FREE_STUDENT_LIMIT}`:
+      `${count} de ${FREE_STUDENT_LIMIT} alunos ativos`;
+  const validity=pro&&access?.paidPlanExpiresAt?`Acesso até ${formatDateBR(access.paidPlanExpiresAt.slice(0,10))}`:'';
+  const note=locked?`Renove o Pro ou arquive alunos até ficar com ${FREE_STUDENT_LIMIT} ativos.`:
+    pro?validity:'Cadastre quantos alunos quiser com o Compasso Pro.';
+  const accessState=access?.accessState;
+  return `<section class="plan-zone" data-plan-zone data-plan-state="${pro?'pro':locked?'locked':'free'}">
+    <div class="plan-heading">
+      <span class="plan-mark" aria-hidden="true">♫</span>
+      <div><h3>${title}</h3><p>${detail}</p></div>
+      ${pro?`<span class="plan-badge">${access?.complimentaryPro?'Cortesia':'Ativo'}</span>`:''}
+    </div>
+    ${note?`<p class="plan-note">${esc(note)}</p>`:''}
+    ${!pro?`<button type="button" class="plan-cta" data-pro-options>${locked?'Renovar Pro':'Conhecer o Pro'} <span aria-hidden="true">→</span></button>`:''}
+    ${access?.proSource==='google_play'?`<a class="plan-link" href="${PLAY_SUBSCRIPTIONS_URL}" target="_blank" rel="noopener">Gerenciar assinatura</a>`:''}
+    ${accessState==='checking'?'<p class="plan-access-status" role="status">Conferindo seu plano…</p>':''}
+    ${accessState==='error'&&access?.user?'<div class="plan-retry"><p role="status">Não foi possível conferir seu plano.</p><button type="button" class="plan-link" data-refresh-access>Tentar novamente</button></div>':''}
+  </section>`;
 }
 function bindPlanPanel(){
-  $('[data-refresh-access]')?.addEventListener('click',async event=>{const button=event.currentTarget;button.disabled=true;try{await window.CompassoCloud.refreshAccess()}finally{if(button.isConnected)button.disabled=false}});
-  $('[data-pro-options]')?.addEventListener('click',openProPlans);
+  $('[data-refresh-access]')?.addEventListener('click',()=>window.CompassoCloud.refreshAccess());
+  $('[data-pro-options]')?.addEventListener('click',()=>openProPlans(true));
 }
 function cloudPanelMarkup(){
   const cloud=window.CompassoCloud?.state;
