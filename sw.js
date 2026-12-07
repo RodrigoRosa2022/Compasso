@@ -1,4 +1,4 @@
-const CACHE = 'compasso-static-v46';
+const CACHE = 'compasso-static-v47';
 const BASE = new URL('./', self.location.href);
 const FILES = [
   'index.html',

@@ -5,7 +5,7 @@ const DEMO_ACTIVE_KEY = 'compasso-demo-active';
 const DAMAGED_LOCAL_KEY = 'compasso-damaged-local-recovery-v1';
 const ONBOARDING_KEY = 'compasso-onboarding-complete-v1';
 const ONBOARDING_AUTH_KEY = 'compasso-onboarding-google-pending';
-const APP_VERSION = '1.1.37';
+const APP_VERSION = '1.1.38';
 const COLORS = ['#668981','#d47c63','#7973a5','#c0924e','#b36d83','#5683a0','#648c88'];
 const DAYS = ['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
 const STAGES = ['Em espera','Aprendendo','Executando'];
@@ -781,7 +781,7 @@ function openProPlans(fromProfile=false){
     return;
   }
   modalShell('Compasso Pro',`
-    <header class="pro-hero"><p>Gerencie seu estúdio com alunos ilimitados.</p></header>
+    <header class="pro-hero"><p>Gerencie todos os alunos que você ensina.</p></header>
     <div class="pro-body">
       <div class="pro-options" data-play-plans aria-busy="true"><p class="pro-catalog-message">Carregando planos da Google Play…</p></div>
       <p class="pro-feedback" role="status" data-play-status></p>
@@ -867,12 +867,12 @@ function planPanelMarkup(){
   const locked=billingReadOnly();
   const title=pro?'Compasso Pro':locked?'Plano Pro encerrado':'Plano gratuito';
   const studentCount=`${count} ${count===1?'aluno ativo':'alunos ativos'}`;
-  const detail=pro?`${studentCount} · sem limite de alunos`:
+  const detail=pro?studentCount:
     count>FREE_STUDENT_LIMIT?`${studentCount} · limite do plano gratuito: ${FREE_STUDENT_LIMIT}`:
       `${count} de ${FREE_STUDENT_LIMIT} alunos ativos`;
   const validity=pro&&access?.paidPlanExpiresAt?`Acesso até ${formatDateBR(access.paidPlanExpiresAt.slice(0,10))}`:'';
   const note=locked?`Renove o Pro ou arquive alunos até ficar com ${FREE_STUDENT_LIMIT} ativos.`:
-    pro?validity:'Cadastre quantos alunos quiser com o Compasso Pro.';
+    pro?validity:'Gerencie todos os seus alunos com o Compasso Pro.';
   const accessState=access?.accessState;
   return `<section class="plan-zone" data-plan-zone data-plan-state="${pro?'pro':locked?'locked':'free'}">
     <div class="plan-heading">

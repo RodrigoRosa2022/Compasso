@@ -16,6 +16,7 @@ const ANCHOR_PREFIX = 'compasso-cloud-anchor-v1-';
 const LOCAL_OWNER_KEY = 'compasso-cloud-owner-v1';
 let state = { ready: false, user: null, hasCloudCopy: null, checkState: 'idle', syncEnabled: false, status: '', accessState: 'idle', complimentaryPro: false, proAccess: false, paidPlanStatus: '', proSource: '' };
 let authGeneration = 0, reconciliation = null, writeInProgress = null, syncTimer = null, erasing = false;
+let syncRetryAt = 0;
 let inspectedConflict = null;
 let accessUnsubscribe=null,accessExpiryTimer=null;
 async function api(action,body={}){
@@ -25,7 +26,15 @@ async function api(action,body={}){
     method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({action,...body})
   });
   const result=await response.json().catch(()=>({}));
-  if(!response.ok){const error=new Error(result.error||'Não foi possível acessar o serviço. Tente novamente.');error.status=response.status;throw error;}
+  if (!response.ok) {
+    const error = new Error(result.error || 'Não foi possível acessar o serviço. Tente novamente.');
+    error.status = response.status;
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get('Retry-After')) || 60;
+      error.retryAfterMs = Math.min(86400, Math.max(1, seconds)) * 1000;
+    }
+    throw error;
+  }
   return result;
 }
 async function teacherTransaction(callback){
@@ -272,7 +281,8 @@ function startReconciliation() {
 function scheduleSync(delay = 900) {
   clearTimeout(syncTimer);
   if (!state.user || !state.syncEnabled || erasing) return;
-  syncTimer = setTimeout(() => { flushSync().catch(() => {}); }, delay);
+  const wait = Math.max(delay, syncRetryAt - Date.now());
+  syncTimer = setTimeout(() => { flushSync().catch(() => {}); }, wait);
 }
 async function flushSync() {
   if (writeInProgress || !state.user || !state.syncEnabled || erasing) return writeInProgress;
@@ -318,7 +328,12 @@ async function flushSync() {
       else synced();
     } catch (error) {
       if (state.user?.uid !== uid || generation !== authGeneration) return;
-      if (['cloud-changed','invalid-cloud','local-integrity','missing-operations','operation-mismatch'].includes(error?.message)) conflict();
+      if (error?.status === 429) {
+        syncRetryAt = Date.now() + error.retryAfterMs;
+        pending();
+        scheduleSync();
+      }
+      else if (['cloud-changed','invalid-cloud','local-integrity','missing-operations','operation-mismatch'].includes(error?.message)) conflict();
       else if (!navigator.onLine || error?.code === 'unavailable') pending();
       else setStatus('error', 'Não foi possível salvar na nuvem. As alterações permanecem neste aparelho; toque em Verificar novamente.');
     }
@@ -387,6 +402,7 @@ async function handleAuth(user) {
   accessUnsubscribe?.();accessUnsubscribe=null;
   clearTimeout(accessExpiryTimer);
   clearTimeout(syncTimer);
+  syncRetryAt = 0;
   state = { ready: true, user: user || null, hasCloudCopy: null, checkState: user ? 'checking' : 'idle', syncEnabled: false, status: user ? 'Conferindo seus dados na nuvem…' : 'Entre para proteger seus dados na nuvem', accessState: user ? 'checking' : 'idle', complimentaryPro: false, proAccess: false, paidPlanStatus: '', proSource: '' };
   emit();
   if (!user) return;
